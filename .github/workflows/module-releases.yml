@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: Publish changed modules, verify a rebuild or promote an exact Nightly
+        description: Publish changed modules, verify a rebuild or promote an exact Pre-Release
         type: choice
-        options: [nightly, verify, stable]
-        default: nightly
-      nightly_id:
-        description: For Stable only, enter the numeric ID on the current Nightly release
+        options: [pre-release, verify, stable]
+        default: pre-release
+      pre_release_id:
+        description: For Stable only, enter the numeric ID on the current Pre-Release release
         type: string
         required: false
 
@@ -68,13 +68,13 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
-  nightly:
+  'pre-release':
     needs: [plan, build]
     if: inputs.action != 'verify'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    environment: modules-nightly
+    environment: modules-pre-release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +91,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
-        run: /usr/bin/python3 -I sdk/modules/release/release.py nightly
+        run: /usr/bin/python3 -I sdk/modules/release/release.py pre-release
 
   stable:
     needs: plan
@@ -107,11 +107,11 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
           submodules: true
-      - name: Initialize an empty feed or promote the selected Nightly
+      - name: Initialize an empty feed or promote the selected Pre-Release
         env:
           GH_TOKEN: ${{ github.token }}
           MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
-          NIGHTLY_ID: ${{ inputs.nightly_id }}
+          PRE_RELEASE_ID: ${{ inputs.pre_release_id }}
           OPERATION: ${{ inputs.action == 'stable' && 'stable' || 'bootstrap' }}
         run: /usr/bin/python3 -I sdk/modules/release/release.py "$OPERATION"
 
@@ -131,7 +131,7 @@ jobs:
           pattern: core-*
           merge-multiple: true
           path: dist
-      - name: Compare every rebuilt file with the signed Nightly
+      - name: Compare every rebuilt file with the signed Pre-Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: /usr/bin/python3 -I sdk/modules/release/release.py verify
