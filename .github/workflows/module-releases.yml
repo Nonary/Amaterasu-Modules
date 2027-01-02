@@ -63,7 +63,7 @@ jobs:
         if: runner.os == 'Windows'
         run: rustup target add x86_64-pc-windows-gnu
       - name: Build unsigned components
-        run: python3 -B sdk/modules/release/build.py Amaterasu dist
+        run: python3 -B sdk/modules/release/build.py host-platform dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-${{ matrix.os }}
@@ -71,8 +71,41 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+  linux-seat:
+    needs: plan
+    if: inputs.action != 'stable' && (needs.plan.outputs.build == 'true' || inputs.action == 'verify')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.APP_REPOSITORY }}
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          submodules: true
+      # KWin's private session API needs current Plasma 6 headers.
+      # Keep this toolchain separate from the portable Linux modules.
+      - name: Build the unsigned native private desktop worker
+        run: |
+          mkdir dist
+          docker run --rm --volume "$GITHUB_WORKSPACE:/src:ro" --volume "$PWD/dist:/out" \
+            --workdir /src --env CARGO_TARGET_DIR=/tmp/seat-build \
+            archlinux/archlinux@sha256:8963be9f37dbc65f8d97bdcf5e229d3341fb67ab314d269107ed43e26b6f7741 \
+            bash -euc '
+              pacman -Sy --needed --noconfirm archlinux-keyring
+              pacman -Syu --needed --noconfirm rust python kwin qt6-base libxcb mesa libglvnd fuse3 ffmpeg vulkan-headers
+              rustc -vV
+              pacman -Q kwin qt6-base
+              python3 -B sdk/modules/release/build.py host-seat /out
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-linux-seat
+          path: dist/*.bin
+          if-no-files-found: error
+          retention-days: 2
+
   'pre-release':
-    needs: [plan, build]
+    needs: [plan, build, linux-seat]
     if: inputs.action != 'verify'
     runs-on: ubuntu-24.04
     permissions:
@@ -119,7 +152,7 @@ jobs:
         run: /usr/bin/python3 -I sdk/modules/release/release.py "$OPERATION"
 
   verify:
-    needs: [plan, build]
+    needs: [plan, build, linux-seat]
     if: inputs.action == 'verify'
     runs-on: ubuntu-24.04
     steps:
